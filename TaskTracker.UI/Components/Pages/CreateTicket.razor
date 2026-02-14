@@ -1,0 +1,152 @@
+﻿@page "/tickets/create"
+@rendermode InteractiveServer
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject TaskTracker.UI.Services.TokenService TokenService
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<h3>Create Ticket</h3>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+
+<div style="max-width:500px; display:flex; flex-direction:column; gap:10px;">
+
+    <input @bind="model.Title" placeholder="Title" />
+
+    <textarea @bind="model.Description" placeholder="Description"></textarea>
+
+    <select @bind="model.Priority">
+        <option value="">Select Priority</option>
+        <option value="Low">Low</option>
+        <option value="Medium">Medium</option>
+        <option value="High">High</option>
+        <option value="Critical">Critical</option>
+    </select>
+
+    <select @bind="model.Status">
+        <option value="">Select Status</option>
+        <option value="Open">Open</option>
+        <option value="InProgress">InProgress</option>
+        <option value="Blocked">Blocked</option>
+        <option value="Resolved">Resolved</option>
+        <option value="Closed">Closed</option>
+    </select>
+
+    <select @bind="model.ProjectId">
+        <option value="0">Select Project</option>
+        @foreach (var p in projects)
+        {
+            <option value="@p.ProjectId">@p.Name</option>
+        }
+    </select>
+
+    <input type="date" @bind="dueDate" />
+
+    <button @onclick="CreateTicketAsync">Create</button>
+
+</div>
+
+@code {
+    private string? error;
+    private bool _initialized;
+
+    private CreateTicketRequest model = new();
+    private List<ProjectDto> projects = new();
+    private DateTime? dueDate;
+
+    // ✅ DO NOT use JS in OnInitializedAsync
+    protected override Task OnInitializedAsync()
+    {
+        return Task.CompletedTask;
+    }
+
+    // ✅ CORRECT place for JS interop
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _initialized)
+            return;
+
+        _initialized = true;
+
+        // ⭐ restore token from browser
+        if (string.IsNullOrEmpty(TokenService.Token))
+        {
+            var storedToken = await JS.InvokeAsync<string>("authStorage.getToken");
+
+            if (!string.IsNullOrEmpty(storedToken))
+            {
+                TokenService.Token = storedToken;
+            }
+        }
+
+        // 🚨 still no token → login
+        if (string.IsNullOrEmpty(TokenService.Token))
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        // ⭐ attach header
+        Http.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                TokenService.Token);
+
+        try
+        {
+            projects = await Http.GetFromJsonAsync<List<ProjectDto>>("api/projects") ?? new();
+        }
+        catch
+        {
+            error = "Failed to load projects.";
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task CreateTicketAsync()
+    {
+        try
+        {
+            error = null;
+
+            model.DueDate = dueDate;
+
+            var response = await Http.PostAsJsonAsync("api/tickets", model);
+
+            if (response.IsSuccessStatusCode)
+            {
+                Nav.NavigateTo("/tickets");
+            }
+            else
+            {
+                error = "Failed to create ticket.";
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public class CreateTicketRequest
+    {
+        public string Title { get; set; } = "";
+        public string? Description { get; set; }
+        public string Priority { get; set; } = "";
+        public string Status { get; set; } = "";
+        public int ProjectId { get; set; }
+        public int? AssignedToUserId { get; set; }
+        public DateTime? DueDate { get; set; }
+    }
+
+    public class ProjectDto
+    {
+        public int ProjectId { get; set; }
+        public string Name { get; set; } = "";
+    }
+}

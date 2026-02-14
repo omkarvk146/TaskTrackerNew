@@ -1,0 +1,60 @@
+﻿@page "/projects"
+@rendermode InteractiveServer
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject TaskTracker.UI.Services.TokenService TokenService
+@inject IJSRuntime JS
+
+
+<h3>Projects</h3>
+
+@if (projects == null)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <ul>
+        @foreach (var p in projects)
+        {
+            <li>@p.Name</li>
+        }
+    </ul>
+}
+
+@code {
+    private List<ProjectDto>? projects;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // ⭐ load token from browser if memory empty
+            if (string.IsNullOrEmpty(TokenService.Token))
+            {
+                TokenService.Token =
+                    await JS.InvokeAsync<string>("authStorage.getToken");
+            }
+
+            if (!string.IsNullOrEmpty(TokenService.Token))
+            {
+                Http.DefaultRequestHeaders.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue(
+                        "Bearer", TokenService.Token);
+            }
+
+            projects = await Http.GetFromJsonAsync<List<ProjectDto>>("api/projects");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public class ProjectDto
+    {
+        public int ProjectId { get; set; }
+        public string Name { get; set; } = "";
+    }
+}

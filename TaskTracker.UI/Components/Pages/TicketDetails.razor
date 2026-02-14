@@ -1,0 +1,147 @@
+@page "/tickets/{Id:int}"
+@inject HttpClient Http
+@inject NavigationManager Nav
+
+<h3>Ticket Details</h3>
+
+@if (isLoading)
+{
+    <p>Loading...</p>
+}
+else if (ticket == null)
+{
+    <p class="text-danger">Ticket not found.</p>
+}
+else
+{
+    <div class="card p-3 mb-4">
+        <h4>@ticket.title</h4>
+
+        <p><b>Status:</b> @ticket.status</p>
+        <p><b>Priority:</b> @ticket.priority</p>
+        <p><b>Description:</b> @ticket.description</p>
+        <p><b>Due Date:</b> @ticket.dueDate</p>
+    </div>
+
+    <h5>Comments</h5>
+
+    @if (commentsLoading)
+    {
+        <p>Loading comments...</p>
+    }
+    else if (!comments.Any())
+    {
+        <p>No comments yet.</p>
+    }
+    else
+    {
+        <ul class="list-group mb-3">
+            @foreach (var c in comments)
+            {
+                <li class="list-group-item">
+                    <div>@c.comment</div>
+                    <small class="text-muted">@c.createdAt</small>
+                </li>
+            }
+        </ul>
+    }
+
+    <div class="card p-3">
+        <h6>Add Comment</h6>
+
+        <textarea class="form-control mb-2"
+                  @bind="newComment"
+                  placeholder="Write a comment..."></textarea>
+
+        <button class="btn btn-primary"
+                @onclick="AddCommentAsync"
+                disabled="@isPosting">
+            @(isPosting ? "Posting..." : "Add Comment")
+        </button>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private TicketDto? ticket;
+    private List<CommentDto> comments = new();
+
+    private bool isLoading = true;
+    private bool commentsLoading = true;
+    private bool isPosting = false;
+
+    private string newComment = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTicket();
+        await LoadComments();
+    }
+
+    private async Task LoadTicket()
+    {
+        try
+        {
+            ticket = await Http.GetFromJsonAsync<TicketDto>($"api/tickets/{Id}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadComments()
+    {
+        try
+        {
+            comments = await Http.GetFromJsonAsync<List<CommentDto>>(
+                $"api/tickets/{Id}/comments") ?? new();
+        }
+        finally
+        {
+            commentsLoading = false;
+        }
+    }
+
+    private async Task AddCommentAsync()
+    {
+        if (string.IsNullOrWhiteSpace(newComment))
+            return;
+
+        isPosting = true;
+
+        var payload = new
+        {
+            userId = 1, // later from token
+            comment = newComment
+        };
+
+        var response = await Http.PostAsJsonAsync(
+            $"api/tickets/{Id}/comments", payload);
+
+        if (response.IsSuccessStatusCode)
+        {
+            newComment = "";
+            await LoadComments();
+        }
+
+        isPosting = false;
+    }
+
+    // DTOs (UI side)
+    private class TicketDto
+    {
+        public string title { get; set; } = "";
+        public string? description { get; set; }
+        public string status { get; set; } = "";
+        public string priority { get; set; } = "";
+        public DateTime? dueDate { get; set; }
+    }
+
+    private class CommentDto
+    {
+        public string comment { get; set; } = "";
+        public DateTime createdAt { get; set; }
+    }
+}

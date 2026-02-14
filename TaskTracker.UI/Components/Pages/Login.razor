@@ -1,0 +1,68 @@
+﻿@page "/login"
+@rendermode InteractiveServer
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject NavigationManager Nav
+@inject TaskTracker.UI.Services.TokenService TokenService
+
+<h3>Login</h3>
+
+<input @bind="username" placeholder="Username" />
+<input @bind="password" type="password" placeholder="Password" />
+<button @onclick="HandleLogin">Login</button>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+
+@code {
+    private string username = "";
+    private string password = "";
+    private string error = "";
+
+    private async Task HandleLogin()
+    {
+        try
+        {
+            error = "";
+
+            var response = await Http.PostAsJsonAsync("api/auth/login",
+                new { username, password });
+
+            if (!response.IsSuccessStatusCode)
+            {
+                error = "Invalid login";
+                return;
+            }
+
+            var result = await response.Content.ReadFromJsonAsync<LoginResponse>();
+
+            if (result == null || string.IsNullOrEmpty(result.token))
+            {
+                error = "Token not received";
+                return;
+            }
+
+            //  store token
+            TokenService.Token = result.token;
+
+            //  set header immediately
+            Http.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Bearer",
+                    TokenService.Token);
+
+            Nav.NavigateTo("/projects");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public class LoginResponse
+    {
+        public string token { get; set; } = "";
+    }
+}

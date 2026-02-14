@@ -1,0 +1,115 @@
+@page "/dashboard"
+@rendermode InteractiveServer
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject TaskTracker.UI.Services.TokenService TokenService
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<h3>Dashboard</h3>
+
+@if (error != null)
+{
+    <p style="color:red">@error</p>
+}
+else if (data == null)
+{
+    <p>Loading dashboard...</p>
+}
+else
+{
+    <div style="display:flex; gap:20px; margin-bottom:20px;">
+        <div class="card p-3">Open: <b>@data.TotalOpen</b></div>
+        <div class="card p-3">In Progress: <b>@data.TotalInProgress</b></div>
+        <div class="card p-3">Resolved: <b>@data.TotalResolved</b></div>
+        <div class="card p-3">Closed: <b>@data.TotalClosed</b></div>
+    </div>
+
+    <h5>Overdue Tickets</h5>
+    <ul>
+        @foreach (var t in data.OverdueTickets)
+        {
+            <li>@t.Title (@t.DueDate?.ToShortDateString())</li>
+        }
+    </ul>
+
+    <h5>Recent Updates</h5>
+    <ul>
+        @foreach (var t in data.RecentTickets)
+        {
+            <li>@t.Title - @t.Status</li>
+        }
+    </ul>
+}
+
+@code {
+    private string? error;
+    private DashboardDto? data;
+    private bool _initialized;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _initialized)
+            return;
+
+        _initialized = true;
+
+        // restore token from storage
+        if (string.IsNullOrEmpty(TokenService.Token))
+        {
+            var stored = await JS.InvokeAsync<string>("authStorage.getToken");
+            if (!string.IsNullOrEmpty(stored))
+                TokenService.Token = stored;
+        }
+
+        if (string.IsNullOrEmpty(TokenService.Token))
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        Http.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                TokenService.Token);
+
+        try
+        {
+            data = await Http.GetFromJsonAsync<DashboardDto>("api/tickets/dashboard");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    // ================= DTO =================
+
+    public class DashboardDto
+    {
+        public int TotalOpen { get; set; }
+        public int TotalInProgress { get; set; }
+        public int TotalResolved { get; set; }
+        public int TotalClosed { get; set; }
+
+        public List<OverdueDto> OverdueTickets { get; set; } = new();
+        public List<RecentDto> RecentTickets { get; set; } = new();
+    }
+
+    public class OverdueDto
+    {
+        public int TicketId { get; set; }
+        public string Title { get; set; } = "";
+        public DateTime? DueDate { get; set; }
+    }
+
+    public class RecentDto
+    {
+        public int TicketId { get; set; }
+        public string Title { get; set; } = "";
+        public string Status { get; set; } = "";
+        public DateTime UpdatedAt { get; set; }
+    }
+}
