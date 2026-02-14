@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TaskTracker.API.Data;
 using TaskTracker.API.Entities;
 using Microsoft.AspNetCore.Authorization;
-
+using TaskTracker.API.Controllers;
 namespace TaskTracker.API.Controllers;
 
 [Authorize]

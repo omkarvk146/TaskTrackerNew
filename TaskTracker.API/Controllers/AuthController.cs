@@ -4,8 +4,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using TaskTracker.API.Data;
-using Microsoft.AspNetCore.Authorization;
-
+using TaskTracker.API.Controllers;
 
 namespace TaskTracker.API.Controllers;
 

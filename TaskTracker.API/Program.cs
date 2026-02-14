@@ -1,28 +1,31 @@
 ﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi;
 using Microsoft.OpenApi.Models;
 using Serilog;
 using System.Text;
 using TaskTracker.API.Data;
+using TaskTracker.API.Entities;
 
 var builder = WebApplication.CreateBuilder(args);
 
-//
-// 🔹 Configure Serilog
-//
+// ================= SERILOG =================
 Log.Logger = new LoggerConfiguration()
     .WriteTo.File("Logs/log-.txt", rollingInterval: RollingInterval.Day)
     .CreateLogger();
 
 builder.Host.UseSerilog();
 
-//
-// 🔹 Add Services
-//
-builder.Services.AddControllers();
+// ================= SERVICES =================
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(
+            new System.Text.Json.Serialization.JsonStringEnumConverter());
+    });
+
 builder.Services.AddEndpointsApiExplorer();
+
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo
@@ -31,6 +34,7 @@ builder.Services.AddSwaggerGen(options =>
         Version = "v1"
     });
 
+    // 🔐 Swagger JWT support
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Description = "Enter: Bearer {your JWT token}",
@@ -57,19 +61,14 @@ builder.Services.AddSwaggerGen(options =>
     });
 });
 
-
-
-//
-// 🔹 Database
-//
+// ================= DATABASE =================
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("DefaultConnection")));
 
-//
-// 🔹 JWT Authentication
-//
-var key = Encoding.UTF8.GetBytes("ThisIsVerySecretKeyForJwtDontShare");
+// ================= JWT =================
+var key = Encoding.UTF8.GetBytes(
+    builder.Configuration["Jwt:Key"] ?? "ThisIsVerySecretKeyForJwtDontShare");
 
 builder.Services.AddAuthentication(options =>
 {
@@ -93,14 +92,10 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
-//
-// 🔹 Build App
-//
+// ================= BUILD =================
 var app = builder.Build();
 
-//
-// 🔹 Middleware
-//
+// ================= MIDDLEWARE =================
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -114,9 +109,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-//
-// 🔹 Seed Default Users
-//
+// ================= SEED USERS =================
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -126,7 +119,7 @@ using (var scope = app.Services.CreateScope())
     if (!db.Users.Any())
     {
         db.Users.AddRange(
-            new TaskTracker.API.Entities.User
+            new User
             {
                 Username = "admin",
                 PasswordHash = "admin123",
@@ -134,7 +127,7 @@ using (var scope = app.Services.CreateScope())
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow
             },
-            new TaskTracker.API.Entities.User
+            new User
             {
                 Username = "user1",
                 PasswordHash = "user123",
