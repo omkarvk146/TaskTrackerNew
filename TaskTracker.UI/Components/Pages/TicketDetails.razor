@@ -1,8 +1,16 @@
 @page "/tickets/{Id:int}"
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+
 @inject HttpClient Http
 @inject NavigationManager Nav
+@inject TaskTracker.UI.Services.TokenService TokenService
+@inject IJSRuntime JS
 
 <h3>Ticket Details</h3>
+
+<p>Route Id: @Id</p>
+<p style="color:red">DEBUG STATUS: @debugStatus</p>
 
 @if (isLoading)
 {
@@ -15,12 +23,11 @@ else if (ticket == null)
 else
 {
     <div class="card p-3 mb-4">
-        <h4>@ticket.title</h4>
-
-        <p><b>Status:</b> @ticket.status</p>
-        <p><b>Priority:</b> @ticket.priority</p>
-        <p><b>Description:</b> @ticket.description</p>
-        <p><b>Due Date:</b> @ticket.dueDate</p>
+        <h4>@ticket.Title</h4>
+        <p><b>Status:</b> @ticket.Status</p>
+        <p><b>Priority:</b> @ticket.Priority</p>
+        <p><b>Description:</b> @ticket.Description</p>
+        <p><b>Due Date:</b> @ticket.DueDate</p>
     </div>
 
     <h5>Comments</h5>
@@ -64,6 +71,7 @@ else
 @code {
     [Parameter] public int Id { get; set; }
 
+    private string debugStatus = "";
     private TicketDto? ticket;
     private List<CommentDto> comments = new();
 
@@ -75,33 +83,78 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadTicket();
-        await LoadComments();
-    }
-
-    private async Task LoadTicket()
-    {
         try
         {
-            ticket = await Http.GetFromJsonAsync<TicketDto>($"api/tickets/{Id}");
+            // Restore token if missing
+            if (string.IsNullOrEmpty(TokenService.Token))
+            {
+                var stored = await JS.InvokeAsync<string>("authStorage.getToken");
+                if (!string.IsNullOrEmpty(stored))
+                    TokenService.Token = stored;
+            }
+
+            // If still no token → redirect
+            if (string.IsNullOrEmpty(TokenService.Token))
+            {
+                Nav.NavigateTo("/login");
+                return;
+            }
+
+            // Load data
+            await LoadTicket();
+            await LoadComments();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
         }
         finally
         {
             isLoading = false;
+            commentsLoading = false;
         }
+    }
+
+    private async Task LoadTicket()
+    {
+        var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"https://localhost:7294/api/tickets/{Id}");
+
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", TokenService.Token);
+
+        var response = await Http.SendAsync(request);
+
+        debugStatus = response.StatusCode.ToString();
+
+        if (!response.IsSuccessStatusCode)
+        {
+            ticket = null;
+            return;
+        }
+
+        ticket = await response.Content.ReadFromJsonAsync<TicketDto>();
     }
 
     private async Task LoadComments()
     {
-        try
+        var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"https://localhost:7294/api/tickets/{Id}/comments");
+
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", TokenService.Token);
+
+        var response = await Http.SendAsync(request);
+
+        if (!response.IsSuccessStatusCode)
         {
-            comments = await Http.GetFromJsonAsync<List<CommentDto>>(
-                $"api/tickets/{Id}/comments") ?? new();
+            comments = new();
+            return;
         }
-        finally
-        {
-            commentsLoading = false;
-        }
+
+        comments = await response.Content.ReadFromJsonAsync<List<CommentDto>>() ?? new();
     }
 
     private async Task AddCommentAsync()
@@ -113,12 +166,21 @@ else
 
         var payload = new
         {
-            userId = 1, // later from token
+            userId = 1, // TODO: extract from token later
             comment = newComment
         };
 
-        var response = await Http.PostAsJsonAsync(
-            $"api/tickets/{Id}/comments", payload);
+        var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"api/tickets/{Id}/comments")
+        {
+            Content = JsonContent.Create(payload)
+        };
+
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", TokenService.Token);
+
+        var response = await Http.SendAsync(request);
 
         if (response.IsSuccessStatusCode)
         {
@@ -129,14 +191,16 @@ else
         isPosting = false;
     }
 
-    // DTOs (UI side)
+    // ================= DTOs =================
+
     private class TicketDto
     {
-        public string title { get; set; } = "";
-        public string? description { get; set; }
-        public string status { get; set; } = "";
-        public string priority { get; set; } = "";
-        public DateTime? dueDate { get; set; }
+        public int TicketId { get; set; }
+        public string Title { get; set; } = "";
+        public string? Description { get; set; }
+        public string Status { get; set; } = "";
+        public string Priority { get; set; } = "";
+        public DateTime? DueDate { get; set; }
     }
 
     private class CommentDto

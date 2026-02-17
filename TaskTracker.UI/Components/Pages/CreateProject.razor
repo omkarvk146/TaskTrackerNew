@@ -1,0 +1,108 @@
+﻿@page "/projects/create"
+@rendermode InteractiveServer
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+
+@inject HttpClient Http
+@inject TaskTracker.UI.Services.TokenService TokenService
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<h3>Create Project</h3>
+
+<div class="mb-3">
+    <label>Name</label>
+    <input class="form-control" @bind="model.Name" />
+</div>
+
+<div class="mb-3">
+    <label>Description</label>
+    <textarea class="form-control" @bind="model.Description"></textarea>
+</div>
+
+<button type="button"
+        class="btn btn-primary"
+        @onclick="CreateProjectAsync"
+        disabled="@isSaving">
+    @(isSaving ? "Creating..." : "Create")
+</button>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <p style="color:green">@message</p>
+}
+
+@code {
+    private ProjectCreateDto model = new();
+    private string? message;
+    private bool isSaving = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        // Restore token from browser safely
+        if (string.IsNullOrEmpty(TokenService.Token))
+        {
+            var stored = await JS.InvokeAsync<string>("authStorage.getToken");
+            if (!string.IsNullOrEmpty(stored))
+                TokenService.Token = stored;
+        }
+
+        // Redirect if still not logged in
+        if (string.IsNullOrEmpty(TokenService.Token))
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        StateHasChanged(); // refresh UI after token load
+    }
+
+    private async Task CreateProjectAsync()
+    {
+        try
+        {
+            isSaving = true;
+            message = null;
+
+            var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                "https://localhost:7294/api/projects") // ⚠️ change port if needed
+            {
+                Content = JsonContent.Create(model)
+            };
+
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", TokenService.Token);
+
+            var response = await Http.SendAsync(request);
+
+            if (response.IsSuccessStatusCode)
+            {
+                message = "Project created successfully!";
+                await Task.Delay(600); // small UX delay
+                Nav.NavigateTo("/projects");
+            }
+            else
+            {
+                message = $"Failed to create project. Status: {response.StatusCode}";
+            }
+        }
+        catch (Exception ex)
+        {
+            message = ex.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    public class ProjectCreateDto
+    {
+        public string Name { get; set; } = "";
+        public string? Description { get; set; }
+    }
+}

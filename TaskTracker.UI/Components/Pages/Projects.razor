@@ -1,54 +1,143 @@
 ﻿@page "/projects"
 @rendermode InteractiveServer
+@using System.Net.Http.Headers
 @using System.Net.Http.Json
+
 @inject HttpClient Http
 @inject TaskTracker.UI.Services.TokenService TokenService
 @inject IJSRuntime JS
-
+@inject NavigationManager Nav
 
 <h3>Projects</h3>
 
-@if (projects == null)
+<div style="margin-bottom:15px;">
+    <a class="btn btn-primary" href="/projects/create">
+        + New Project
+    </a>
+</div>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else if (projects == null)
 {
     <p>Loading...</p>
 }
+else if (!projects.Any())
+{
+    <p>No projects found.</p>
+}
 else
 {
-    <ul>
-        @foreach (var p in projects)
-        {
-            <li>@p.Name</li>
-        }
-    </ul>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Project Id</th>
+                <th>Name</th>
+                <th style="width:120px;">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var p in projects)
+            {
+                <tr>
+                    <td>@p.ProjectId</td>
+                    <td>@p.Name</td>
+                    <td>
+                        <button class="btn btn-sm btn-danger"
+                                @onclick="() => DeleteProjectAsync(p.ProjectId)">
+                            Delete
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
 }
 
 @code {
     private List<ProjectDto>? projects;
     private string? error;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!firstRender) return;
+
         try
         {
-            // ⭐ load token from browser if memory empty
+            // Restore token safely
             if (string.IsNullOrEmpty(TokenService.Token))
             {
-                TokenService.Token =
-                    await JS.InvokeAsync<string>("authStorage.getToken");
+                var stored = await JS.InvokeAsync<string>("authStorage.getToken");
+                if (!string.IsNullOrEmpty(stored))
+                    TokenService.Token = stored;
             }
 
-            if (!string.IsNullOrEmpty(TokenService.Token))
+            // Redirect if not logged in
+            if (string.IsNullOrEmpty(TokenService.Token))
             {
-                Http.DefaultRequestHeaders.Authorization =
-                    new System.Net.Http.Headers.AuthenticationHeaderValue(
-                        "Bearer", TokenService.Token);
+                Nav.NavigateTo("/login");
+                return;
             }
 
-            projects = await Http.GetFromJsonAsync<List<ProjectDto>>("api/projects");
+            await LoadProjects();
+            StateHasChanged();
         }
         catch (Exception ex)
         {
             error = ex.Message;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadProjects()
+    {
+        var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            "https://localhost:7294/api/projects"); //  change port if needed
+
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", TokenService.Token);
+
+        var response = await Http.SendAsync(request);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            error = "Failed to load projects.";
+            projects = new();
+            return;
+        }
+
+        projects =
+            await response.Content.ReadFromJsonAsync<List<ProjectDto>>() ?? new();
+    }
+
+    private async Task DeleteProjectAsync(int id)
+    {
+        var confirm = await JS.InvokeAsync<bool>(
+            "confirm",
+            "Are you sure you want to delete this project?");
+
+        if (!confirm) return;
+
+        var request = new HttpRequestMessage(
+            HttpMethod.Delete,
+            $"https://localhost:7294/api/projects/{id}"); // ⚠️ change port if needed
+
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", TokenService.Token);
+
+        var response = await Http.SendAsync(request);
+
+        if (response.IsSuccessStatusCode)
+        {
+            await LoadProjects(); // refresh list
+            StateHasChanged();
+        }
+        else
+        {
+            error = "Failed to delete project.";
         }
     }
 
